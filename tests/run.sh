@@ -339,6 +339,15 @@ t  "tree-hash prints a 40-hex hash" bash -c "printf '%s' '$TH' | grep -Eq '^[0-9
 t  "tree-hash ignores docs/features" bash -c "echo note >> '$F/fix-notes.md' && [ \"\$(cd '$R' && '$E/tree-hash.sh')\" = '$TH' ]"
 t  "tree-hash changes with source" bash -c "echo x > '$R/pkg_new.go' && [ \"\$(cd '$R' && '$E/tree-hash.sh')\" != '$TH' ] && mv '$R/pkg_new.go' '$TMP/'"
 th() { (cd "$R" && "$E/tree-hash.sh"); }
+# the excluded logs are often gitignored too; git add exits 1 when an :(exclude) pathspec names an ignored file
+cp "$R/.gitignore" "$TMP/gitignore.bak"; printf 'docs/pipeline/agent-runs.log\ndocs/pipeline/RULE-CANDIDATES.md\n' >> "$R/.gitignore"
+mkdir -p "$R/docs/pipeline"; rm -f "$R/docs/pipeline/agent-runs.log" "$R/docs/pipeline/RULE-CANDIDATES.md" "$R/docs/pipeline/agent-runs.jsonl"
+THI=$(th)
+printf 'x\n' > "$R/docs/pipeline/agent-runs.log"; printf 'x\n' > "$R/docs/pipeline/agent-runs.jsonl"; printf 'x\n' > "$R/docs/pipeline/RULE-CANDIDATES.md"
+t  "tree-hash succeeds when the excluded logs exist and are gitignored" th
+t  "tree-hash: gitignored logs present or absent, same hash" bash -c "[ \"\$(cd '$R' && '$E/tree-hash.sh')\" = '$THI' ]"
+cp "$TMP/gitignore.bak" "$R/.gitignore"; rm -f "$R/docs/pipeline/agent-runs.jsonl"
+t  "tree-hash excludes the logs when they are not gitignored" bash -c "[ \"\$(cd '$R' && '$E/tree-hash.sh')\" = '$TH' ]"
 rl() { printf 'VERDICT: %s\nTree: %s\n## Evidence\n%s\n| %s | 0 |\n' "${1:-APPROVE}" "${2:-$(th)}" "${3:-make test}" "${3:-make test}" > "$F/review-log.md"; }
 qr() { printf 'QA: PASS\nTree: %s\n## Evidence\n%s exit code 0\n' "${1:-$(th)}" "${2:-make test}" > "$F/qa-report.md"; }
 rl; qr
@@ -429,38 +438,55 @@ rm -rf "$R/docs/features/gate" "$R/docs/features/stuck" 2>/dev/null || { mv "$R/
 group "pre-commit"
 ln -sf ../../docs/pipeline/enforcement/pre-commit "$R/.git/hooks/pre-commit"
 gc() { git -C "$R" -c user.name=t -c user.email=t@t commit -q -m "$1"; }   # shell function: never call it through env
-hgc() { SDLC_HUMAN=1 gc "$1"; }
-hgc_tw() { SDLC_HUMAN=1 SDLC_ROLE=test-writer gc "$1"; }
-hgc_cfg() { SDLC_HUMAN=1 SDLC_ALLOW_CONFIG=1 gc "$1"; }
+# ptyrun: run a command on a pseudo-terminal, as a person at a terminal would. The hook counts SDLC_HUMAN=1 only then.
+ptyrun() { python3 -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$@" </dev/null; }
+hgc() { ptyrun env SDLC_HUMAN=1 git -C "$R" -c user.name=t -c user.email=t@t commit -q -m "$1"; }
+agc() { env "$@" git -C "$R" -c user.name=t -c user.email=t@t commit -q -m agent-env; }   # env vars, no terminal
+setmode() { jq --arg m "$1" '.commit_mode = $m' "$R/docs/pipeline/pipeline.json" > "$TMP/pj" && cat "$TMP/pj" > "$R/docs/pipeline/pipeline.json"; }
 echo a > "$R/a.txt"; git -C "$R" add a.txt
 tf "agent commit denied (no SDLC_HUMAN)" gc agent
+tf "agent commit denied with SDLC_HUMAN=1 but no terminal" agc SDLC_HUMAN=1
+t  "no-terminal denial says why" bash -c "! SDLC_HUMAN=1 git -C '$R' -c user.name=t -c user.email=t@t commit -q -m x 2>'$TMP/nt.err'; grep -q 'not running from an interactive terminal' '$TMP/nt.err'"
 t  "human commit allowed" hgc human
 git -C "$R" checkout -q -b develop
 echo b > "$R/b.txt"; git -C "$R" add b.txt
-tf "commit on protected branch denied" hgc onprotected
+tf "agent commit on protected branch denied" gc onprotected
+t  "human commit on protected branch allowed (server protection is the control for people)" hgc onprotected
+# first commit of a new repo: HEAD is unborn, the hook must still name the branch and print no git error
+U="$TMP/unborn"; mkdir -p "$U/docs/pipeline"; git -C "$U" init -q -b main; cp "$R/docs/pipeline/pipeline.json" "$U/docs/pipeline/"; cp -R "$R/docs/pipeline/enforcement" "$U/docs/pipeline/"
+ln -sf ../../docs/pipeline/enforcement/pre-commit "$U/.git/hooks/pre-commit"; echo a > "$U/a.txt"; git -C "$U" add -A
+t  "unborn main: agent denied by branch name, without a HEAD error" bash -c '! git -C "$1" -c user.name=t -c user.email=t@t commit -q -m first 2>"$1/err.txt"; ! grep -q "ambiguous argument" "$1/err.txt" && grep -q "branch '"'"'main'"'"' is protected" "$1/err.txt"' _ "$U"
+t  "unborn main: first commit by a person allowed" ptyrun env SDLC_HUMAN=1 git -C "$U" -c user.name=t -c user.email=t@t commit -q -m first
 git -C "$R" checkout -q feature/scratch
 printf '{"stage":"implement","spec_sha":"x"}\n' > "$F/state.json"
+# the freeze binds agents; in commit_mode=human an agent is already stopped at the commit-mode check, so test it in agent mode
+setmode agent; git -C "$R" add docs/pipeline/pipeline.json; agc SDLC_ALLOW_CONFIG=1 >/dev/null 2>&1
 echo t > "$R/pkg_test.go"; git -C "$R" add -f pkg_test.go
-tf "test edit denied while a feature is in implement" hgc testedit
-t  "test edit allowed for SDLC_ROLE=test-writer" hgc_tw testwriter
+tf "agent test edit denied while a feature is in implement" gc testedit
+tf "agent test edit denied with SDLC_HUMAN=1 but no terminal" agc SDLC_HUMAN=1
+t  "test edit allowed for SDLC_ROLE=test-writer" agc SDLC_ROLE=test-writer
 echo m > "$R/Makefile"; git -C "$R" add Makefile
-tf "config edit denied while in implement" hgc cfg
-t  "config edit allowed with SDLC_ALLOW_CONFIG=1" hgc_cfg cfgok
+tf "agent config edit denied while in implement" gc cfg
+t  "config edit allowed with SDLC_ALLOW_CONFIG=1" agc SDLC_ALLOW_CONFIG=1
+setmode human; git -C "$R" add docs/pipeline/pipeline.json; hgc modehuman >/dev/null 2>&1
+echo t2 > "$R/pkg_test.go"; echo m2 > "$R/Makefile"; git -C "$R" add -f pkg_test.go Makefile
+tf "SDLC_HUMAN=1 without a terminal: test and config edits denied" agc SDLC_HUMAN=1
+t  "a person commits test and config edits in one go while in implement" hgc persononego
 mkdir -p "$TMP/gl-find" "$TMP/gl-clean"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/gl-find/gitleaks"; printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/gl-clean/gitleaks"; chmod +x "$TMP/gl-find/gitleaks" "$TMP/gl-clean/gitleaks"
 printf '{"stage":"pr","spec_sha":"x"}\n' > "$F/state.json"
 echo s > "$R/s.txt"; git -C "$R" add s.txt
-gl_commit() { ( cd "$R" && PATH="$1:$PATH" SDLC_HUMAN=1 "${@:2}" git -c user.name=t -c user.email=t@t commit -q -m secrets ); }
+gl_commit() { ( cd "$R" && ptyrun env PATH="$1:$PATH" SDLC_HUMAN=1 "${@:2}" git -c user.name=t -c user.email=t@t commit -q -m secrets ); }
 tf "gitleaks finding denies the commit" gl_commit "$TMP/gl-find" env
 t  "SDLC_SKIP_SECRETS=1 bypasses once" gl_commit "$TMP/gl-find" env SDLC_SKIP_SECRETS=1
 echo s2 > "$R/s2.txt"; git -C "$R" add s2.txt
 t  "clean gitleaks run commits" gl_commit "$TMP/gl-clean" env
 echo s3 > "$R/s3.txt"; git -C "$R" add s3.txt
-t  "no gitleaks on PATH: commit proceeds with a notice" bash -c "cd '$R' && SDLC_HUMAN=1 git -c user.name=t -c user.email=t@t commit -q -m nogl 2>'$TMP/gl.err' && grep -q 'not scanned for secrets' '$TMP/gl.err'"
+t  "no gitleaks on PATH: commit proceeds with a notice" bash -c "cd '$R' && python3 -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' env SDLC_HUMAN=1 git -c user.name=t -c user.email=t@t commit -q -m nogl </dev/null >'$TMP/gl.err' && grep -q 'not scanned for secrets' '$TMP/gl.err'"
 mkdir -p "$TMP/nojq"; for b in /usr/bin/* /bin/*; do [ "$(basename "$b")" = jq ] || ln -sf "$b" "$TMP/nojq/" 2>/dev/null; done
 printf '{"stage":"pr","spec_sha":"x"}\n' > "$F/state.json"
 echo c > "$R/c.txt"; git -C "$R" add c.txt
-nojq_commit() { ( cd "$R" && PATH="$TMP/nojq" SDLC_HUMAN=1 "$@" git -c user.name=t -c user.email=t@t commit -q -m nojq ); }
+nojq_commit() { ( cd "$R" && ptyrun env PATH="$TMP/nojq" SDLC_HUMAN=1 "$@" git -c user.name=t -c user.email=t@t commit -q -m nojq ); }
 tf "pre-commit fails closed without jq" nojq_commit env
 t  "SDLC_SKIP_PRECOMMIT=1 lets one commit through without jq" nojq_commit env SDLC_SKIP_PRECOMMIT=1
 cd "$HERE" || exit 1

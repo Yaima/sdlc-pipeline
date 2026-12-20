@@ -155,7 +155,7 @@ Any code change invalidates the review. Append a `## Gate: post-QA rework` entry
 | `stage: needs-human` | round cap, reviewer BLOCKED, or test dispute | read the top of `review-log.md` or the last history note; answer in the session |
 | `VERDICT: BLOCKED` mentioning `spec_sha` | `spec.md` changed after pinning | run `handoff` again, or re-pin if the change was yours |
 | `awaiting-<gate>` | the gate belongs to another role | that person runs `start` |
-| a denied `git commit` | working as designed | commit yourself with `SDLC_HUMAN=1` |
+| a denied `git commit` | working as designed | commit yourself with `SDLC_HUMAN=1`, from a terminal (not an IDE commit dialog) |
 | an agent states a repo fact that is wrong | project instructions or `CODEBASE.md` say so | fix the file, rerun the stage |
 | `check-feature` fails in CI | not reviewed, not QA'd, spec drifted, or a report lacks evidence | the message names which; finish that stage |
 

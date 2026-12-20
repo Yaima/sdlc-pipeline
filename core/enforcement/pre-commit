@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
 # SDLC pipeline pre-commit check (tool-agnostic). Install:
 #   ln -sf ../../docs/pipeline/enforcement/pre-commit .git/hooks/pre-commit
-# Env: SDLC_HUMAN=1 (a person is committing), SDLC_ROLE=test-writer, SDLC_ALLOW_CONFIG=1.
+# Env: SDLC_HUMAN=1 (a person is committing, from an interactive terminal), SDLC_ROLE=test-writer, SDLC_ALLOW_CONFIG=1.
 set -u
 ROOT=$(git rev-parse --show-toplevel)
 CFG="$ROOT/docs/pipeline/pipeline.json"; [ -f "$CFG" ] || CFG="$ROOT/.claude/pipeline.json"
 [ -f "$CFG" ] || exit 0
 command -v jq >/dev/null || { echo "sdlc pre-commit: DENIED. jq is missing and the checks cannot run. Install jq, or SDLC_SKIP_PRECOMMIT=1 for this one commit." >&2; [ "${SDLC_SKIP_PRECOMMIT:-}" = "1" ] && exit 0; exit 1; }
 MODE=$(jq -r '.commit_mode // "human"' "$CFG")
-BRANCH=$(git rev-parse --abbrev-ref HEAD)
+# symbolic-ref names the branch even before the first commit, where rev-parse HEAD fails; detached HEAD falls through.
+BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)
 deny() { echo "sdlc pre-commit: DENIED. $1" >&2; exit 1; }
+# A person: SDLC_HUMAN=1 on a commit run from an interactive terminal. Git gives hooks /dev/null as stdin, so the
+# terminal check is on stderr, which git leaves attached to the terminal. An agent's shell tool runs with stderr
+# on a pipe, so setting SDLC_HUMAN=1 alone does not make it a person. A guardrail, not a boundary: a process that
+# allocates a pseudo-terminal passes it (core/ENFORCEMENT.md).
+HUMAN=0; [ "${SDLC_HUMAN:-}" = "1" ] && [ -t 2 ] && HUMAN=1
+NOTTY=""; [ "${SDLC_HUMAN:-}" = "1" ] && [ "$HUMAN" != "1" ] && NOTTY=" SDLC_HUMAN=1 was set, but the commit is not running from an interactive terminal, so it does not count."
 
 # 1. protected branches
 while IFS= read -r p; do
   [ -z "$p" ] && continue
   re=$(printf '%s' "$p" | sed -e 's/\./\\./g' -e 's#\*#.*#g')
-  printf '%s' "$BRANCH" | grep -Eq "^${re}$" && deny "branch '$BRANCH' is protected; commit on a feature branch."
+  # Local protection is for agents. A person (HUMAN=1) commits where they choose; the server's branch
+  # protection is the authoritative control for people (core/ENFORCEMENT.md).
+  if printf '%s' "$BRANCH" | grep -Eq "^${re}$" && [ "$HUMAN" != "1" ]; then
+    deny "branch '$BRANCH' is protected; agents commit on a feature branch. A person: SDLC_HUMAN=1 git commit ... from a terminal.$NOTTY"
+  fi
 done < <(jq -r '.protected_branches[]? // empty' "$CFG")
 
 # 2. human-only commits
-if [ "$MODE" = "human" ] && [ "${SDLC_HUMAN:-}" != "1" ]; then
-  deny "commit_mode=human: only a person commits. If that is you: SDLC_HUMAN=1 git commit ... (do not export it globally where agents inherit it)."
+if [ "$MODE" = "human" ] && [ "$HUMAN" != "1" ]; then
+  deny "commit_mode=human: only a person commits. If that is you: SDLC_HUMAN=1 git commit ... from a terminal (do not export it globally where agents inherit it).$NOTTY"
 fi
 
 # 2b. staged secrets, when a scanner is installed (gitleaks). Skipped with a notice otherwise; SDLC_SKIP_SECRETS=1 to bypass once.
@@ -32,7 +43,8 @@ if [ "${SDLC_SKIP_SECRETS:-}" != "1" ]; then
   fi
 fi
 
-# 3. tests and config frozen while a feature is being implemented
+# 3. tests and config frozen while a feature is being implemented. A person (HUMAN=1) commits them in one go.
+[ "$HUMAN" = "1" ] && exit 0
 active=$(grep -l '"stage": *"implement"' "$ROOT"/docs/features/*/state.json 2>/dev/null | head -1)
 [ -z "$active" ] && exit 0
 match_any() {
