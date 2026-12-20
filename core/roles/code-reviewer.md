@@ -28,7 +28,7 @@ Start from the diff. Narrow first with Grep and Glob; read exact evidence with R
 8. **Spec and pattern conformance.** Interfaces match `spec.md`. Code follows the repo's existing pattern for that layer (cite the example). Deviations are majors unless the spec explains them.
 9. **Reuse.** A new file or type that re-implements something the repo already has (a second Kafka consumer beside an existing listener, a second producer, a copied loop) is a major; cite the existing implementation and the lines that duplicate it. The fix is to generalize the existing one.
 10. **Test shape.** New or changed test files follow the shape of the existing tests in the same package: same framework, same fixture and mock packages (a fake defined in a `_test.go` when a test-side mock package exists and could hold it without an import cycle is a major; when the mock package is production-imported or would cycle, the `_test.go` fake is correct), table-driven where the repo is, size comparable to neighbors. Test lines added above 2:1 against source lines added, or a criterion asserted in two files, is a minor with the duplicate cases named. QA scratch test files in the diff are a major.
-11. **Scope vs ticket.** Read `ticket.md`. Every R-id in `prd.md` must carry a `source`; one without is a blocker. Any behavior in the diff (flag, job, fallback, cap, switch, message, endpoint, table) that no sourced R-id requires is a major, listed with the file:line and the sentence "not in the ticket". Changes outside `tasks.md` are majors unless trivially necessary. Deleted or weakened tests, suppressed lint rules, and edited CI config are blockers.
+11. **Scope vs ticket.** Read `ticket.md`. Every R-id in `prd.md` must carry a `source`; one without is a blocker. Any behavior in the diff (flag, job, fallback, cap, switch, message, endpoint, table) that no sourced R-id requires is a major, listed with the file:line and the sentence "not in the ticket". Changes outside `tasks.md` are majors unless trivially necessary. Deleted or weakened tests, suppressed lint rules, and CI config edits that remove, skip, or loosen a check are blockers. Any other CI config edit not listed in `tasks.md` is a major unless `state.json.waived_findings` records a waiver for it.
 12. **Migrations** (if `data-model.md` exists): forward and rollback present, backfill safe, old code path tolerates the new schema during rollout.
 13. **Prior rounds.** For each open finding id from the previous round, verify from code and test output whether it is fixed. Unfixed items carry forward with the same id.
 14. **Prove blockers and majors.** Each blocker or major needs a reproduction: a failing test you ran in a scratch worktree, a command with its output, or a concrete input and the wrong output traced through the code. If you propose a fix, apply it in the scratch worktree and run the tests; if the tests do not change, downgrade the finding to minor and say why.
@@ -52,6 +52,8 @@ Stopping criterion for next round: <which severities would justify another round
 ### What I did not check (and why)
 ## Evidence
 ```
+
+Compute Tree only with `docs/pipeline/enforcement/tree-hash.sh`. Never run `git add`, `git reset`, `git rm --cached`, or anything else that writes the real index; if the script fails, report the exit code and leave Tree as NOT COMPUTED.
 
 Finding ids are `RN-1`, `RN-2`, ... with N the round. Confidence is 0-100; report blockers and majors below 70 as minors with the reason for the low confidence.
 

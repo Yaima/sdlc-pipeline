@@ -240,6 +240,31 @@ cfg_gg() { SDLC_ALLOW_CONFIG=1 gg "$1"; }
 t  "test-writer may rm a test" role_gg test-writer "rm pkg/x_test.go"
 t  "SDLC_ALLOW_CONFIG=1 may write config" cfg_gg "echo x > Makefile"
 
+group "guard-git.sh (reviewer and QA never write the real index)"
+# agent_gg <agent_type> <command>: hook input as Claude Code sends it for a named subagent
+agent_gg() { jq -n --arg a "$1" --arg c "$2" '{agent_type:$a,tool_input:{command:$c}}' | "$H/guard-git.sh" >/dev/null 2>&1; }
+tf "code-reviewer: git add -A denied" agent_gg code-reviewer "git add -A"
+tf "code-reviewer: git add <file> denied" agent_gg code-reviewer "git add src/x.py"
+tf "code-reviewer: git stage denied" agent_gg code-reviewer "git stage src/x.py"
+tf "code-reviewer: git -C <dir> add denied" agent_gg code-reviewer "git -C /repo add -A"
+tf "code-reviewer: git add after cd denied" agent_gg code-reviewer "cd /repo && git add ."
+tf "qa-engineer: git add denied" agent_gg qa-engineer "git add -A"
+tf "namespaced agent type (plugin:code-reviewer) denied" agent_gg plugin:code-reviewer "git add -A"
+tf "SDLC_ROLE=code-reviewer (no agent_type) denied" role_gg code-reviewer "git add -A"
+tf "SDLC_ROLE=qa-engineer (no agent_type) denied" role_gg qa-engineer "git add ."
+t  "code-reviewer: git add into a scratch index allowed" agent_gg code-reviewer "GIT_INDEX_FILE=/tmp/idx git add -A -- ."
+t  "code-reviewer: tree-hash.sh allowed" agent_gg code-reviewer "bash docs/pipeline/enforcement/tree-hash.sh"
+t  "code-reviewer: git status and diff allowed" agent_gg code-reviewer "git status --short && git diff --stat"
+t  "code-reviewer: git log --grep add allowed" agent_gg code-reviewer "git log --grep add"
+t  "implementer: git add allowed" agent_gg implementer "git add src/x.py"
+t  "test-writer: git add allowed" agent_gg test-writer "git add tests/test_x.py"
+t  "no role: git add allowed" gg "git add -A"
+jq '.commit_mode="agent"' "$R/docs/pipeline/pipeline.json" > "$TMP/pj" && mv "$TMP/pj" "$R/docs/pipeline/pipeline.json"
+t  "commit_mode agent: implementer may git add and commit" agent_gg implementer "git add src/x.py && git commit -m 'feat(x): y'"
+tf "commit_mode agent: code-reviewer git add still denied" agent_gg code-reviewer "git add -A"
+tf "commit_mode agent: qa-engineer git add still denied" agent_gg qa-engineer "git add qa_test.go"
+jq '.commit_mode="human"' "$R/docs/pipeline/pipeline.json" > "$TMP/pj" && mv "$TMP/pj" "$R/docs/pipeline/pipeline.json"
+
 group "guard-paths.sh"
 fp() { printf '{"tool_input":{"file_path":"%s"}}' "$R/$1"; }
 t  "tests-readonly denies Go test"      denies guard-paths.sh "$(fp pkg/x_test.go)" tests-readonly

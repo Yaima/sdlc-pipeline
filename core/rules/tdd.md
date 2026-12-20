@@ -9,4 +9,5 @@ Enforcement per tool is listed in docs/pipeline/ENFORCEMENT.md (Claude Code: hoo
 - Write the smallest implementation that makes the test pass, then refactor with the tests green.
 - Every bug found in review gets a regression test before the fix.
 - Cover the deny/error path as well as the success path for every R-id that has one.
+- When an R-id has more than one rejection cause, each cause gets its own case whose input passes every other check, so that removing that one check makes exactly that case fail.
 - Commands come from `docs/pipeline/pipeline.json`. Paste real runner output, never a summary.

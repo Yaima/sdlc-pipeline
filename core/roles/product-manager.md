@@ -15,6 +15,7 @@ Follow `docs/pipeline/rules/grounding.md` and `docs/pipeline/rules/scope.md`. Re
 - Mark each requirement `must` or `should`.
 - List open questions. A question whose answer would add behavior (a flag, a fallback, a job, a cap, a switch, a message) is marked `[ADDS SCOPE]` and has no default. Other questions may carry a default.
 - Name affected users, existing behavior that changes, and migration or rollout concerns.
+- Never write counts of R-ids, gates, or rounds in prose (PRD, roadmap, decisions); point to the table or heading instead. Every value in a requirement (a constant, default, or limit) is quoted from the ticket or an operator answer; otherwise it is an `[ADDS SCOPE]` question.
 
 ## When the idea is too thin
 

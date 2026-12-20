@@ -30,6 +30,17 @@ echo "$C" | grep -Eq '\bgit\b[^|;&]*-c +core\.hooksPath' && deny "overriding cor
 echo "$C" | grep -Eq '\bgit\b[^|;&]*--no-verify\b' && deny "--no-verify is denied; hooks run"
 echo "$C" | grep -Eq '\bgit\b[^|;&]*\bconfig\b[^|;&]*(alias\.|core\.hooksPath|receive\.|push\.default)' && deny "changing git aliases, hook path, or push defaults is denied"
 
+# 0c. The reviewer and QA read the tree; they never stage into the real index (their Tree hash uses a scratch index).
+#     Role: agent_type from Claude Code's hook input for a named subagent, else SDLC_ROLE (other tools). Every mode:
+#     an implementer in commit_mode agent still stages and commits.
+ROLE=$(printf '%s' "$INPUT" | jq -r '.agent_type // empty' 2>/dev/null); [ -n "$ROLE" ] || ROLE="${SDLC_ROLE:-}"
+case "${ROLE##*:}" in
+  code-reviewer|qa-engineer)
+    if echo "$C" | grep -Eq '\bgit( +-[cC] +[^ ]+)* +(add|stage)\b' && ! echo "$C" | grep -q 'GIT_INDEX_FILE='; then
+      deny "role ${ROLE##*:} never writes the real git index. Compute Tree with docs/pipeline/enforcement/tree-hash.sh (it uses a scratch index via GIT_INDEX_FILE)."
+    fi ;;
+esac
+
 # 1. Merging or squashing a PR is a human action.
 echo "$C" | grep -Eq '\bgh pr merge\b|\bglab mr merge\b|\bglab mr approve\b' && deny "PR/MR merge and approval are human actions. Open the PR/MR and stop."
 
