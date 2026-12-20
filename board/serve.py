@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gates: the local, read-only board for sdlc-pipeline.
 
-Reads docs/features/*/state.json, review-log.md, qa-report.md, tasks.md, docs/pipeline/agent-runs.log and
+Reads docs/features/*/state.json, review-log.md, qa-report.md, tasks.md, docs/pipeline/agent-runs.log (+ .jsonl details) and
 docs/pipeline/RULE-CANDIDATES.md from the repos you list, and serves one page plus /api/state. Standard library only.
 
   python3 board/serve.py                 # http://localhost:7777
@@ -218,32 +218,115 @@ def parse_candidates(repo):
     return out
 
 
+_transcript_cache = {}
+def transcript_summary(path):
+    """What a subagent transcript says about itself: first user text (the task), last assistant text (the report),
+       tool-use count, first and last timestamps, and any agent name the records carry. Cached by path and mtime.
+       The transcript lives under ~/.claude on the machine running the board; absent or unreadable gives {}."""
+    if not path:
+        return {}
+    try:
+        p = pathlib.Path(path).expanduser(); st = p.stat()
+    except OSError:
+        return {}
+    key = (str(p), st.st_mtime_ns)
+    if key in _transcript_cache:
+        return _transcript_cache[key]
+    out = {"task": "", "report": "", "tool_uses": 0, "messages": 0, "first_ts": "", "last_ts": "", "name": "", "tools": {}}
+    try:
+        with p.open("r", encoding="utf-8", errors="replace") as fh:
+            for i, line in enumerate(fh):
+                if i > 5000 or len(line) > 2_000_000: break
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                ts = rec.get("timestamp") or ""
+                if ts and not out["first_ts"]: out["first_ts"] = ts
+                if ts: out["last_ts"] = ts
+                for k in ("agentType", "agent_type", "subagent_type", "subagentType", "agentName", "agent_name"):
+                    if isinstance(rec.get(k), str) and rec[k] and not out["name"]: out["name"] = rec[k]
+                msg = rec.get("message") if isinstance(rec.get("message"), dict) else None
+                if not msg: continue
+                out["messages"] += 1
+                content = msg.get("content")
+                texts = []
+                if isinstance(content, str):
+                    texts = [content]
+                elif isinstance(content, list):
+                    for part in content:
+                        if not isinstance(part, dict): continue
+                        if part.get("type") == "text" and part.get("text"): texts.append(part["text"])
+                        if part.get("type") == "tool_use":
+                            out["tool_uses"] += 1; n = part.get("name") or "?"; out["tools"][n] = out["tools"].get(n, 0) + 1
+                text = "\n".join(texts).strip()
+                if rec.get("type") == "user" and text and not out["task"] and not text.startswith("<"):
+                    out["task"] = text[:1500]
+                if rec.get("type") == "assistant" and text:
+                    out["report"] = text[:2500]
+    except OSError:
+        return {}
+    _transcript_cache[key] = out
+    return out
+
+
 def parse_runs(repo, stale_minutes):
     """Start lines without a matching stop are running. Lines look like:
        2026-10-29T20:01:02Z event=start agent=implementer session=abc ...   (event= is absent on older logs: treat as stop)"""
     t = read(repo / "docs/pipeline/agent-runs.log")
+    # Detail records (agent-runs.jsonl, local only): task and report per agent_id, written by the same hook.
+    details = {}
+    for line in read(repo / "docs/pipeline/agent-runs.jsonl").splitlines()[-500:]:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("agent_id"):
+            cur = details.setdefault(d["agent_id"], {})
+            if d.get("task") and not cur.get("task"): cur["task"] = d["task"]
+            if d.get("report"): cur["report"] = d["report"]
+            if d.get("transcript"): cur["transcript"] = d["transcript"]
+    # The transcript on disk beats the hook's snapshot: it has the whole exchange, timestamps, and tool counts.
+    for aid, cur in details.items():
+        ts = transcript_summary(cur.get("transcript", ""))
+        if ts:
+            cur.update({k: v for k, v in ts.items() if v or k in ("tool_uses", "messages")})
+            cur["from_transcript"] = True
     open_runs, finished = {}, []
     for line in t.splitlines()[-500:]:
         m = re.match(r"(\S+) (.*)", line)
         if not m: continue
         ts, rest = m.groups()
         kv = dict(re.findall(r"(\w+)=(\S*)", rest))
-        ev = kv.get("event", "stop"); key = (kv.get("agent", "unknown"), kv.get("session", ""))
+        ev = kv.get("event", "stop"); agent, session = kv.get("agent", "unknown"), kv.get("session", "")
+        # Pair by agent_id when the hook recorded one (two roles of the same kind can run at once); else by role and session.
+        aid = kv.get("agent_id", "")
+        key = aid or (agent, session)
+        det = details.get(aid, {})
         if ev == "start":
-            open_runs[key] = ts
+            open_runs[key] = (agent, session, ts, aid)
         else:
-            started = open_runs.pop(key, None)
-            finished.append({"agent": key[0], "session": key[1], "started": started, "stopped": ts})
+            started = open_runs.pop(key, (None, None, None, None))[2]
+            if det.get("name") and agent in ("unknown", "helper"): agent = det["name"]
+            # An unnamed stop that lands while a named role of the same session is open is a step inside that role's run.
+            within = ""
+            if agent in ("unknown", "helper"):
+                for (a, s_, _t, _i) in open_runs.values():
+                    if s_ == session and a not in ("unknown", "helper"): within = a; break
+            finished.append({"agent": agent, "session": session, "agent_id": aid, "started": started or det.get("first_ts") or None, "stopped": ts,
+                             "within": within, "task": det.get("task", ""), "report": det.get("report", ""), "tool_uses": det.get("tool_uses", 0),
+                             "tools": det.get("tools", {}), "messages": det.get("messages", 0), "transcript": det.get("transcript", "")})
     now = time.time()
     running = []
-    for (agent, session), ts in open_runs.items():
+    for agent, session, ts, aid in open_runs.values():
         try:
             age = now - calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError:
             age = 0
         if age < stale_minutes * 60:
-            running.append({"agent": agent, "session": session, "started": ts, "age_s": int(age)})
-    return running, finished[-10:]
+            running.append({"agent": agent, "session": session, "agent_id": aid, "started": ts, "age_s": int(age),
+                            "task": details.get(aid, {}).get("task", "")})
+    return running, finished[-200:]
 
 
 def feature_state(repo, fdir, running):
@@ -336,7 +419,7 @@ def build_state(cfg):
     repos = [repo_state(r, cfg) for r in discover(cfg)]
     waiting = [{"repo": r["name"], "slug": f["slug"], **w} for r in repos for f in r["features"] for w in f["waiting"]]
     known = {r["path"] for r in repos}
-    return {"api": 2, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "repos": repos, "waiting": waiting,
+    return {"api": 3, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "repos": repos, "waiting": waiting,
             "running": [{"repo": r["name"], **x} for r in repos for x in r["running"]],
             "candidates": [{"repo": r["name"], **c} for r in repos for c in r["candidates"]],
             "config_path": cfg.get("_path"), "config": {"repos": cfg.get("repos", []), "roots": cfg.get("roots", [])},

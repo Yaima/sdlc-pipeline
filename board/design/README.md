@@ -48,6 +48,10 @@ Ten steps in use (`tokens.css` also defines display-small and body-large, unused
 
 Rule of thumb: a sentence is body, a word or two next to a value is label, a heading is title. If a new element does not fit a row here, pick the row with the same job rather than adding a size.
 
+## Paging
+
+Every list that can grow pages client-side through one helper (`pager` in `index.html`): feature cards 12 per repo, Live runs 10, tables 20. Under a list longer than one page a `.pager` nav shows the range ("11–20 of 43") and Previous/Next as text buttons; a single page shows no nav. The server sends up to 200 finished runs per repo. Page position is kept per list for the session, and expanded Live rows stay open across the five-second refresh.
+
 ## Accessibility floors (WCAG 2.2 AA)
 
 | Requirement | Where it lives |

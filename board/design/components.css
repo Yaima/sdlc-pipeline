@@ -237,6 +237,19 @@ img, svg { display: block; max-width: 100%; }
 .live__role { font: var(--md-sys-typescale-title-small); }
 .live__where { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); }
 .live__time { font: var(--md-sys-typescale-code-small); color: var(--md-sys-color-on-surface-variant); }
+/* A run expands to what the subagent was asked and what it reported. The summary row is the disclosure control. */
+.live__item { border-radius: var(--md-sys-shape-corner-medium); }
+.live__item > summary { list-style: none; cursor: pointer; }
+.live__item > summary::-webkit-details-marker { display: none; }
+.live__item > summary::after { content: ""; width: 10px; height: 10px; margin-left: var(--sp-2); border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); opacity: 0.6; justify-self: end; grid-column: 4; }
+.live__item > summary.live__row { grid-template-columns: auto 1fr auto auto; }
+.live__item[open] > summary::after { transform: rotate(-135deg); }
+.live__item[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.live__detail { padding: var(--sp-3) var(--sp-4) var(--sp-4); background: var(--md-sys-color-surface-container); border-radius: 0 0 var(--md-sys-shape-corner-medium) var(--md-sys-shape-corner-medium); }
+.live__detail h4 { font: var(--md-sys-typescale-label-medium); color: var(--md-sys-color-on-surface-variant); text-transform: uppercase; letter-spacing: 0.04em; margin: var(--sp-3) 0 var(--sp-1); }
+.live__detail h4:first-child { margin-top: 0; }
+.live__detail pre { font: var(--md-sys-typescale-body-small); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; max-height: 18rem; overflow: auto; }
+.live__detail .hint { margin-top: var(--sp-3); }
 @media (max-width: 599px) { .live__row { grid-template-columns: auto 1fr; } .live__time { grid-column: 2; } }
 
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; box-shadow: var(--md-sys-elevation-1); border-radius: var(--md-sys-shape-corner-small); }
@@ -290,6 +303,10 @@ caption { text-align: left; padding: var(--sp-3) var(--sp-4); font: var(--md-sys
 .stack { display: grid; gap: var(--sp-4); }
 
 /* ---- Empty and error states: say what happened and what to do ---- */
+/* Pager: range text and Previous/Next under any list longer than one page. */
+.pager { display: flex; gap: var(--sp-2); align-items: center; justify-content: flex-end; margin-top: var(--sp-3); }
+.pager .hint { margin-right: auto; }
+
 /* Panels: a titled block on the lowest surface. */
 .panel { background: var(--md-sys-color-surface-container-lowest); box-shadow: var(--md-sys-elevation-1); border-radius: var(--md-sys-shape-corner-medium); padding: var(--sp-4); }
 .panel h3 { font: var(--md-sys-typescale-title-small); }

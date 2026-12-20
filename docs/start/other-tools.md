@@ -16,7 +16,7 @@ Open a **new conversation**, paste `docs/pipeline/roles/<role>.md`, then the slu
 
 ## Enforcement you still have
 
-- `ln -sf ../../docs/pipeline/enforcement/pre-commit .git/hooks/pre-commit`: denies commits on protected branches, denies any commit without `SDLC_HUMAN=1`, freezes tests and config while a feature is in `implement`.
+- `ln -sf ../../docs/pipeline/enforcement/pre-commit .git/hooks/pre-commit`: denies agents commits on protected branches, denies any commit without `SDLC_HUMAN=1`, freezes tests and config while a feature is in `implement`.
 - `docs/pipeline/enforcement/check-evidence.sh <report>` after every role run.
 - `check-feature.sh <slug>` in CI (GitLab and GitHub snippets in `docs/pipeline/enforcement/ci/`).
 

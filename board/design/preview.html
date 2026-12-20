@@ -191,19 +191,21 @@
     <!-- ============================ Sample: live ============================ -->
     <section class="spec" id="live" aria-labelledby="h-live">
       <h2 class="spec__title" id="h-live">Live screen</h2>
-      <p class="spec__note">Roles running right now, from <code>agent-runs.log</code>. The list is a polite live region so a screen reader announces changes without interrupting.</p>
+      <p class="spec__note">Roles running right now, from <code>agent-runs.log</code>, with the task and report per run from <code>agent-runs.jsonl</code>. Each row is a disclosure: the summary names the role, or the task for an unnamed helper; open it for what the subagent was asked and what it reported. The list is a polite live region so a screen reader announces changes without interrupting.</p>
       <ul class="live" role="list" aria-live="polite">
-        <li class="live__row">
+        <li><details class="live__item"><summary class="live__row">
           <span class="chip chip--live"><span class="chip__glyph" aria-hidden="true"></span>running</span>
-          <span><span class="live__role">implementer</span><br><span class="live__where">billing-service · export-csv · task T2</span></span>
-          <span class="live__time">04:12</span>
-        </li>
-        <li class="live__row">
+          <span><span class="live__role">implementer</span><br><span class="live__where">billing-service · <code>export-csv</code> <span class="inferred">(inferred)</span></span></span>
+          <span class="live__time">4 min</span>
+        </summary><div class="live__detail"><h4>Asked to</h4><pre>Implement task T2 of export-csv: stream rows to the CSV writer in batches of 500. Tests in tests/export/test_csv.py are the contract; do not edit them.</pre><p class="hint">agent id <code>a28e9a28</code> · session <code>624272fc</code></p></div></details></li>
+        <li><details class="live__item" open><summary class="live__row">
           <span class="chip">finished</span>
-          <span><span class="live__role">code-reviewer</span><br><span class="live__where">billing-service · audit-log · round 2 · APPROVE</span></span>
-          <span class="live__time">11 min ago · 38 turns</span>
-        </li>
+          <span><span class="live__role">Read the repo layout under src/ and report the modules with file citations.</span><br><span class="live__where"><span class="inferred">unnamed helper subagent</span> · positronic-mind · ran 1 min</span></span>
+          <span class="live__time">11 min ago</span>
+        </summary><div class="live__detail"><h4>Asked to</h4><pre>Read the repo layout under src/ and report the modules with file citations. Do not infer from docs/proposal.md; cite files that exist.</pre><h4>Reported</h4><pre>Nine Python files, 13 lines of code: one version constant, seven package docstrings, one test. All seven layer packages are docstring-only placeholders.</pre><p class="hint">4 messages · 6 tool calls (Read ×4, Glob ×2) · agent id <code>ab1726e4</code> · session <code>624272fc</code></p></div></details></li>
       </ul>
+      <nav class="pager" aria-label="Pages of live"><span class="hint">1–10 of 43</span><button class="btn btn--text" type="button" disabled>Previous</button><button class="btn btn--text" type="button">Next</button></nav>
+      <p class="spec__note">Lists page at a fixed size (cards 12, runs 10, table rows 20). The nav appears only past one page.</p>
     </section>
 
     <!-- ============================ Sample: rule candidates ============================ -->

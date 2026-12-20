@@ -313,6 +313,22 @@ t  "block 1 of 2" rep_blocks
 t  "block 2 of 2" rep_blocks
 t  "third attempt is let through" rep_passes
 
+group "subagent-log.sh"
+SL="$TMP/sl"; mkrepo "$SL"; mkdir -p "$SL/docs/pipeline"
+printf '{"type":"user","message":{"role":"user","content":"You are the code-reviewer. Review round 1 of feature x."}}\n' > "$SL/tr-named.jsonl"
+printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"List the files under src/."}]}}\n' > "$SL/tr-helper.jsonl"
+sl() { jq -n --arg ev "$1" --arg at "$2" --arg id "$3" --arg tp "$4" --arg m "$5" '{hook_event_name:$ev,agent_type:$at,agent_id:$id,session_id:"s1",agent_transcript_path:$tp,last_assistant_message:$m}' | CLAUDE_PROJECT_DIR="$SL" "$H/subagent-log.sh"; }
+sl SubagentStart implementer i1 '' ''
+t  "named role logs its name" grep -q 'event=start agent=implementer agent_id=i1' "$SL/docs/pipeline/agent-runs.log"
+sl SubagentStop '' r1 "$SL/tr-named.jsonl" 'VERDICT: APPROVE'
+t  "empty agent_type: role read from the transcript" grep -q 'event=stop agent=code-reviewer agent_id=r1' "$SL/docs/pipeline/agent-runs.log"
+sl SubagentStop '' h1 "$SL/tr-helper.jsonl" 'Three files.'
+t  "empty agent_type, no role in transcript: helper, raw value kept" grep -q 'agent=helper agent_id=h1 .*raw_agent_type=""' "$SL/docs/pipeline/agent-runs.log"
+# -s: jq -e on a multi-line stream exits 4 when the last input yields nothing, so select the record from the slurped array
+t  "detail record has task and report (array-form content)" jq -se 'map(select(.agent_id=="h1"))[0] | .task == "List the files under src/." and .report == "Three files." and .agent == "helper"' "$SL/docs/pipeline/agent-runs.jsonl"
+t  "detail record for a role read from the transcript" jq -se 'map(select(.agent_id=="r1"))[0] | .agent == "code-reviewer" and (.task | startswith("You are the code-reviewer"))' "$SL/docs/pipeline/agent-runs.jsonl"
+t  "installed .gitignore excludes the detail file" grep -qx 'docs/pipeline/agent-runs.jsonl' "$R/.gitignore"
+
 group "check-evidence.sh"
 cd "$R" || exit 1
 TH0=$(cd "$R" && "$E/tree-hash.sh")
@@ -405,7 +421,13 @@ printf '{"slug":"gate","mode":"standard","stage":"awaiting-handoff","review_roun
 mkdir -p "$R/docs/features/stuck"
 printf '{"slug":"stuck","mode":"lite","stage":"needs-human","review_round":3,"max_review_rounds":3,"history":[{"stage":"review","at":"2026-10-29T00:00:00Z","result":"cap"}]}\n' > "$R/docs/features/stuck/state.json"
 printf '# Rule candidates\n- 2026-10-29 stuck R3-1: waived → candidate: rules/x.md "y"\n' > "$R/docs/pipeline/RULE-CANDIDATES.md"
-printf '2026-10-29T00:00:00Z event=start agent=implementer session=s9\n%s event=start agent=code-reviewer session=s10\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$R/docs/pipeline/agent-runs.log"
+printf '2026-10-29T00:00:00Z event=start agent=implementer session=s9\n%s event=start agent=code-reviewer session=s10\n2026-10-29T00:01:00Z event=start agent=helper agent_id=h1 session=s9\n2026-10-29T00:02:30Z event=stop agent=helper agent_id=h1 session=s9\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$R/docs/pipeline/agent-runs.log"
+# a subagent transcript as Claude Code writes it: the board reads it for the task, the report, and tool counts
+printf '%s\n' '{"type":"user","timestamp":"2026-10-29T00:01:05.000Z","message":{"role":"user","content":"Read src and list modules"}}' \
+  '{"type":"assistant","timestamp":"2026-10-29T00:01:20.000Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Glob","input":{}},{"type":"tool_use","name":"Read","input":{}}]}}' \
+  '{"type":"user","timestamp":"2026-10-29T00:01:21.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"x"}]}}' \
+  '{"type":"assistant","timestamp":"2026-10-29T00:02:29.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Nine files, all docstrings."}]}}' > "$R/h1-transcript.jsonl"
+printf '{"ts":"2026-10-29T00:02:30Z","event":"stop","agent":"helper","agent_id":"h1","session":"s9","task":"","report":"(hook snapshot)","transcript":"%s"}\n' "$R/h1-transcript.jsonl" > "$R/docs/pipeline/agent-runs.jsonl"
 t  "serve.py --json runs with gates and a stuck feature" bash -c "python3 '$HERE/board/serve.py' --json --config /nonexistent.json --repo '$R' > '$BJ'"
 t  "handoff produces a waiting item with the resume command" jq -e '.waiting[] | select(.slug=="gate") | .resume == "/handoff gate" and .gate == "handoff"' "$BJ"
 t  "handoff stage is in waiting state on the track" jq -e '.repos[0].features[] | select(.slug=="gate") | .track[] | select(.stage=="handoff") | .state == "waiting"' "$BJ"
@@ -415,6 +437,8 @@ t  "lite tier uses the lite track" jq -e '.repos[0].features[] | select(.slug=="
 t  "rule candidate parsed" jq -e '.candidates[0].slug == "stuck" and .candidates[0].ref == "R3-1" and (.candidates[0].candidate | length > 0)' "$BJ"
 t  "fresh start line counts as running" jq -e '[.running[] | select(.agent=="code-reviewer")] | length == 1' "$BJ"
 t  "stale start line is ignored" jq -e '[.running[] | select(.agent=="implementer")] | length == 0' "$BJ"
+t  "finished run: task and report read from the transcript, start from the log" jq -e '.repos[0].recent_runs[] | select(.agent_id=="h1") | .task == "Read src and list modules" and .report == "Nine files, all docstrings." and .started == "2026-10-29T00:01:00Z"' "$BJ"
+t  "finished run: tool calls counted by name" jq -e '.repos[0].recent_runs[] | select(.agent_id=="h1") | .tool_uses == 2 and .tools.Glob == 1 and .messages == 4' "$BJ"
 t  "waiting features sort first" jq -e '.repos[0].features[0].waiting | length > 0' "$BJ"
 # HTTP: add, install, remove through the API; writes need the X-Gates header
 BP=$((20000 + RANDOM % 20000)); BC="$TMP/board.local.json"; echo '{"repos":[],"roots":[]}' > "$BC"

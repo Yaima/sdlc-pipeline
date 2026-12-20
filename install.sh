@@ -108,7 +108,7 @@ for ext,cfg in (c.get("languages") or {}).items():
 s.setdefault("permissions",{})["allow"]=list(dict.fromkeys(allow))
 json.dump(s,open(sp,"w"),indent=2); open(sp,"a").write("\n")
 EOF2
-for line in 'docs/pipeline/pipeline.local.json' '.claude/settings.local.json' '.codex/config.local.toml' 'junit*.xml'; do
+for line in 'docs/pipeline/pipeline.local.json' 'docs/pipeline/agent-runs.jsonl' '.claude/settings.local.json' '.codex/config.local.toml' 'junit*.xml'; do
   grep -qxF "$line" "$DST/.gitignore" 2>/dev/null || echo "$line" >> "$DST/.gitignore"
 done
 # pipeline.json: add the protected globs this layout needs, keep everything else
