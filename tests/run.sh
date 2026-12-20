@@ -157,8 +157,8 @@ tf ".claude/rules removed" test -e "$O/.claude/rules"
 export CLAUDE_PROJECT_DIR="$R"
 H="$R/.claude/hooks"; E="$R/docs/pipeline/enforcement"
 hook() { printf '%s' "$2" | "$H/$1" "${@:3}"; }  # hook <script> <json> [args]
-denies() { hook "$@" 2>/dev/null | grep -q '"permissionDecision": *"deny"'; }
-allows() { local out; out=$(hook "$@" 2>/dev/null) && ! printf '%s' "$out" | grep -q '"deny"'; }
+denies() { grep -q '"permissionDecision": *"deny"' < <(hook "$@" 2>/dev/null); }
+allows() { local out; out=$(hook "$@" 2>/dev/null) && ! grep -q '"deny"' <<<"$out"; }
 
 group "guard-git.sh (commit_mode human)"
 gg() { printf '{"tool_input":{"command":%s}}' "$(jq -Rn --arg c "$1" '$c')" | "$H/guard-git.sh" >/dev/null 2>&1; }
@@ -278,7 +278,7 @@ t  "apply_patch: all source files pass"  allows guard-paths.sh "$(jq -n --arg p 
 
 group "evidence-gate.sh"
 eg() { jq -n --arg a "$1" --arg m "$2" --arg id "eg-$RANDOM$RANDOM" '{agent_type:$a,last_assistant_message:$m,agent_id:$id}' | "$H/evidence-gate.sh" 2>/dev/null; }
-blocks() { eg "$@" | grep -q '"decision": *"block"'; }
+blocks() { grep -q '"decision": *"block"' < <(eg "$@"); }
 passes() { [ -z "$(eg "$@")" ]; }
 good_rev=$'VERDICT: APPROVE\nTree: 0123456789abcdef0123456789abcdef01234567\n\n## Checks run\nmake test exit code 0\n\n## Evidence\n- pkg/x.go:10'
 t  "reviewer with full report passes" passes code-reviewer "$good_rev"
@@ -303,11 +303,11 @@ t  "implementer with security_cmd output passes" passes implementer $'## Evidenc
 t  "test-writer is not asked for security_cmd" passes test-writer $'## Evidence\nmake test exit code 1\n--- FAIL: TestX'
 jq '.security_cmd=""' "$R/docs/pipeline/pipeline.json" > "$TMP/pj" && mv "$TMP/pj" "$R/docs/pipeline/pipeline.json"
 unnamed() { jq -n --arg m "$1" --arg id "eg-un-$RANDOM" '{last_assistant_message:$m,agent_id:$id}' | "$H/evidence-gate.sh" 2>/dev/null; }
-unnamed_blocks() { unnamed $'VERDICT: APPROVE\nno evidence' | grep -q block; }
+unnamed_blocks() { grep -q block < <(unnamed $'VERDICT: APPROVE\nno evidence'); }
 t  "unnamed agent with VERDICT is treated as a report" unnamed_blocks
 cap_id="eg-cap-$RANDOM$RANDOM"
 rep() { jq -n --arg id "$cap_id" '{agent_type:"architect",last_assistant_message:"nothing",agent_id:$id}' | "$H/evidence-gate.sh" 2>/dev/null; }
-rep_blocks() { rep | grep -q block; }
+rep_blocks() { grep -q block < <(rep); }
 rep_passes() { [ -z "$(rep)" ]; }
 t  "block 1 of 2" rep_blocks
 t  "block 2 of 2" rep_blocks
