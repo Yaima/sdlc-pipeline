@@ -1,13 +1,13 @@
 # Include from .gitlab-ci.yml:  include: { local: docs/pipeline/enforcement/ci/gitlab-ci.sdlc.yml }
-# The MR description (pr-body.md) must contain a line "Feature: <slug>".
+# An MR that changes src/ or tests/ must have a line "Feature: <slug>" in its description (pr-body.md); an MR
+# without one passes only if nothing under src/ or tests/ changed (config or docs only).
 # This job checks the reports and binds them to the tree. To also run test_cmd/lint_cmd/typecheck_cmd here
 # (the authoritative check), add --run and use an image that has the repo's toolchain instead of alpine.
 sdlc-check:
   stage: test
   image: alpine:3.20
   rules: [{ if: $CI_MERGE_REQUEST_IID }]
+  variables: { GIT_DEPTH: 0 }  # the base commit, for the changed-files check
   before_script: [apk add --no-cache bash git jq]
   script:
-    - slug=$(printf '%s' "$CI_MERGE_REQUEST_DESCRIPTION" | grep -oE '^Feature: *[a-z0-9-]+' | head -1 | awk '{print $2}')
-    - '[ -n "$slug" ] || { echo "MR description needs a line: Feature: <slug>"; exit 1; }'
-    - bash docs/pipeline/enforcement/check-feature.sh "$slug"
+    - BODY="$CI_MERGE_REQUEST_DESCRIPTION" bash docs/pipeline/enforcement/ci/pr-gate.sh "$CI_MERGE_REQUEST_DIFF_BASE_SHA"

@@ -404,6 +404,48 @@ rl CHANGES_REQUESTED
 tf "non-APPROVE verdict fails" "$E/check-feature.sh" demo
 tf "unknown slug fails" "$E/check-feature.sh" nope
 
+group "ci/pr-gate.sh"
+t  "pr-gate.sh installed" test -f "$E/ci/pr-gate.sh"
+t  "bash -n pr-gate.sh" bash -n "$E/ci/pr-gate.sh"
+# with a Feature: line it is check-feature.sh, unchanged (demo in $R currently has a non-APPROVE verdict)
+pgr() { (cd "$R" && BODY="$1" bash "$E/ci/pr-gate.sh" HEAD); }
+tf "Feature: line delegates: non-APPROVE feature fails" pgr $'Summary\nFeature: demo\n'
+rl
+t  "Feature: line delegates: mergeable feature passes" pgr $'Summary\nFeature: demo\n'
+t  "Feature: line with CRLF line endings is found" pgr $'Summary\r\nFeature: demo\r\n'
+tf "Feature: line delegates: unknown slug fails" pgr 'Feature: nope'
+t  "delegation reaches check-feature.sh" bash -c "cd '$R' && BODY='Feature: nope' bash '$E/ci/pr-gate.sh' HEAD 2>&1 | grep -q 'no docs/features/nope'"
+rl CHANGES_REQUESTED
+# without a Feature: line, it passes only when nothing under src/ or tests/ changed
+P="$TMP/prgate"; mkrepo "$P"
+mkdir -p "$P/src/pkg" "$P/tests" "$P/.github/workflows"
+echo a > "$P/src/pkg/a.py"; echo t > "$P/tests/test_a.py"; echo r > "$P/README.md"; echo w > "$P/.github/workflows/ci.yml"
+git -C "$P" add -A && git -C "$P" -c user.name=t -c user.email=t@t commit -q -m base
+PB=$(git -C "$P" rev-parse HEAD)
+pn=0
+pcase() { pn=$((pn+1)); git -C "$P" checkout -q -B "case$pn" "$PB" && (cd "$P" && eval "$1") && git -C "$P" add -A && git -C "$P" -c user.name=t -c user.email=t@t commit -q -m case; }
+pg() { (cd "$P" && BODY="$1" bash "$E/ci/pr-gate.sh" "${2:-$PB}"); }
+pcase 'echo r2 >> README.md'
+t  "no Feature line, docs-only change passes" pg ''
+pcase 'echo w2 >> .github/workflows/ci.yml && mkdir -p docs/pipeline && echo x > docs/pipeline/pipeline.json'
+t  "no Feature line, CI and config change passes" pg 'Pipeline guard fixes.'
+t  "'Feature:' not at line start is not a Feature line" pg 'see Feature: demo later'
+pcase 'echo a2 >> src/pkg/a.py'
+tf "no Feature line, src/ change fails" pg ''
+t  "src/ failure names the file" bash -c "cd '$P' && BODY='' bash '$E/ci/pr-gate.sh' '$PB' 2>&1 | grep -q 'src/pkg/a.py'"
+tf "'Feature:' not at line start does not excuse a src/ change" pg 'see Feature: demo later'
+pcase 'echo t2 >> tests/test_a.py'
+tf "no Feature line, tests/ change fails" pg ''
+pcase 'git rm -q tests/test_a.py'
+tf "no Feature line, deleting a test fails" pg ''
+pcase 'mkdir -p lib && git mv src/pkg/a.py lib/a.py'
+tf "no Feature line, moving a file out of src/ fails" pg ''
+pcase 'echo n > srcfile.txt && mkdir -p docs/src && echo n > docs/src/x.md && mkdir -p mytests && echo n > mytests/x'
+t  "paths that only start with src or tests, or nest them, pass" pg ''
+pcase 'echo r3 >> README.md'
+tf "base commit not present fails" pg '' 0000000000000000000000000000000000000000
+tf "missing base argument fails" bash -c "cd '$P' && BODY='' bash '$E/ci/pr-gate.sh'"
+
 group "board (serve.py --json)"
 BJ="$TMP/board.json"
 rl; qr; printf -- '- [x] T1 done\n' > "$F/tasks.md"   # a mergeable demo feature again

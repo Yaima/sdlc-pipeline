@@ -1,4 +1,5 @@
-# Copy to .github/workflows/sdlc-check.yml. The PR body must contain a line "Feature: <slug>".
+# Copy to .github/workflows/sdlc-check.yml. A PR that changes src/ or tests/ must have a line "Feature: <slug>" in
+# its body; a PR without one passes only if nothing under src/ or tests/ changed (config or docs only).
 # This job checks the reports and binds them to the tree. To also run test_cmd/lint_cmd/typecheck_cmd here
 # (the authoritative check), set up the repo's toolchain in this job and add --run to the last line.
 name: sdlc-check
@@ -8,10 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # the base commit, for the changed-files check
       - run: sudo apt-get install -y jq
       - name: check feature
-        env: { BODY: "${{ github.event.pull_request.body }}" }
-        run: |
-          slug=$(printf '%s' "$BODY" | grep -oE '^Feature: *[a-z0-9-]+' | head -1 | awk '{print $2}')
-          [ -n "$slug" ] || { echo "PR body needs a line: Feature: <slug>"; exit 1; }
-          bash docs/pipeline/enforcement/check-feature.sh "$slug"
+        env: { BODY: "${{ github.event.pull_request.body }}", BASE: "${{ github.event.pull_request.base.sha }}" }
+        run: bash docs/pipeline/enforcement/ci/pr-gate.sh "$BASE"
