@@ -10,4 +10,5 @@ Enforcement per tool is listed in docs/pipeline/ENFORCEMENT.md (Claude Code: hoo
 - Every bug found in review gets a regression test before the fix.
 - Cover the deny/error path as well as the success path for every R-id that has one.
 - When an R-id has more than one rejection cause, each cause gets its own case whose input passes every other check, so that removing that one check makes exactly that case fail.
+- When code stores or hands out mutable data, a copy or isolation test changes a nested field, not only a top-level one, and at least one case uses deeply nested input that the upstream validator accepts, at a depth that works on every supported runtime version, including the one CI runs.
 - Commands come from `docs/pipeline/pipeline.json`. Paste real runner output, never a summary.

@@ -36,4 +36,8 @@ Blast radius: low | medium | high (paths: ...)
 ## Evidence
 ```
 
-Reply with the blast radius line, then the conflicts and questions only, at most five in total. If there are no conflicts, say `REQUIREMENTS: CLEAR` on the first line. You are told the round number; at `max_analyst_rounds` reply `REQUIREMENTS: BLOCKED` with the list of what blocks, no defaults, no questions.
+Reply with the blast radius line, then the conflicts and questions only, at most five in total. If there are no conflicts, say `REQUIREMENTS: CLEAR` on the first line. You are told the round number; at `max_analyst_rounds` reply `REQUIREMENTS: BLOCKED` with the list of what blocks, no defaults and no questions; a checked restatement (below) is still allowed.
+
+## Checked restatements
+
+When a requirement states a bound, invariant, or formula, or is marked `unverified guarantee`, check it with a simulation or a proof. When the check shows it false, put the check in `review-log.md` as a code block a session can run as written (standard library only; exit 0 when the rule as written holds), with the counterexample it found and the restatement the check finds true, marked `needs operator's words`. This is not a default: the operator decides and words the requirement. It is allowed at `max_analyst_rounds` too.

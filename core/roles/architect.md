@@ -28,7 +28,7 @@ Follow `docs/pipeline/rules/grounding.md` and `docs/pipeline/rules/scope.md`. Pl
 
 ## tasks.md
 
-- Ordered, each task sized by behavior (one table-driven test per behavior, not one task per criterion), with `est_loc` split as tests/source and test:source at or under 2. Each under `max_task_loc` from `docs/pipeline/pipeline.json` (estimate lines added plus changed; split tasks that exceed it).
+- Ordered, each task sized by behavior (one table-driven test per behavior, not one task per criterion), with `est_loc` split as tests/source (the test:source ratio is information only, not a limit) and the task's test cases listed by name in `tasks.md` or `spec.md`; those cases are the test-writer's budget. Each under `max_task_loc` from `docs/pipeline/pipeline.json` (estimate lines added plus changed; split tasks that exceed it).
 - Format: `- [ ] T1 (R1, R3) <verb phrase> — tests: <test file>::<name>; files: <paths>; est_loc: <n>`.
 - Test tasks and implementation tasks alternate: T1 write failing tests for R1, T2 implement R1, and so on.
 - A "Follow-ups" section, empty at first.
